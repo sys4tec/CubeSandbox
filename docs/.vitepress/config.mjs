@@ -204,6 +204,7 @@ export default withMermaid(defineConfig({
               text: 'Core Concepts',
               items: [
                 { text: 'Sandbox Lifecycle', link: '/guide/lifecycle' },
+                { text: 'Agent Platform Freeze / Resume', link: '/guide/agent-platform-freeze' },
                 { text: 'Templates Overview', link: '/guide/templates' },
                 { text: 'Snapshot, Rollback & Clone', link: '/guide/snapshot-rollback-clone' },
                 { text: 'Cross-Node Snapshots', link: '/guide/cross-node-snapshot' }
@@ -278,7 +279,8 @@ export default withMermaid(defineConfig({
               items: [
                 { text: 'Sandbox Resource Metrics', link: '/guide/resource-metrics' },
                 { text: 'Sandbox Logs', link: '/guide/sandbox-logs' },
-                { text: 'Performance Benchmark', link: '/guide/performance-benchmark' }
+                { text: 'Performance Benchmark', link: '/guide/performance-benchmark' },
+                { text: 'Quality Status', link: '/guide/quality-status' }
               ]
             },
             {
@@ -305,7 +307,8 @@ export default withMermaid(defineConfig({
                     { text: 'Claude Code', link: '/guide/integrations/claude-code' },
                     { text: 'LangChain', link: '/guide/integrations/langchain' },
                     { text: 'Pi Agent', link: '/guide/integrations/pi-agent' },
-                    { text: 'OpenAI Agents SDK', link: '/guide/integrations/openai-agents-sdk' }
+                    { text: 'OpenAI Agents SDK', link: '/guide/integrations/openai-agents-sdk' },
+                    { text: 'Ubuntu Desktop', link: '/guide/integrations/ubuntu-desktop' }
                   ]
                 },
                 {
@@ -319,7 +322,10 @@ export default withMermaid(defineConfig({
                     { text: 'Lenovo Cloud Agent', link: '/guide/usecases/lenovo-cloud-agent' },
                     { text: 'Horizon Insights', link: '/guide/usecases/horizon-insights' },
                     { text: 'Guangdong Rising', link: '/guide/usecases/guangdong-rising' },
-                    { text: 'unisound', link: '/guide/usecases/unisound-rl-rollout' }
+                    { text: 'unisound', link: '/guide/usecases/unisound-rl-rollout' },
+                    { text: 'WeKnora', link: '/guide/usecases/weknora' },
+                    { text: 'Huajiao', link: '/guide/usecases/huajiao' },
+                    { text: 'OpenFuyao', link: '/guide/usecases/openfuyao' }
                   ]
                 }
               ]
@@ -415,6 +421,7 @@ export default withMermaid(defineConfig({
               text: '核心概念',
               items: [
                 { text: '沙箱生命周期', link: '/zh/guide/lifecycle' },
+                { text: 'Agent 平台 Freeze / Resume', link: '/zh/guide/agent-platform-freeze' },
                 { text: '模板概览', link: '/zh/guide/templates' },
                 { text: '快照、回滚与克隆', link: '/zh/guide/snapshot-rollback-clone' },
                 { text: '跨机快照', link: '/zh/guide/cross-node-snapshot' }
@@ -489,7 +496,8 @@ export default withMermaid(defineConfig({
               items: [
                 { text: '沙箱资源指标', link: '/zh/guide/resource-metrics' },
                 { text: '沙箱日志', link: '/zh/guide/sandbox-logs' },
-                { text: '性能基准', link: '/zh/guide/performance-benchmark' }
+                { text: '性能基准', link: '/zh/guide/performance-benchmark' },
+                { text: '质量状态', link: '/zh/guide/quality-status' }
               ]
             },
             {
@@ -516,7 +524,8 @@ export default withMermaid(defineConfig({
                     { text: 'Claude Code', link: '/zh/guide/integrations/claude-code' },
                     { text: 'LangChain', link: '/zh/guide/integrations/langchain' },
                     { text: 'Pi Agent', link: '/zh/guide/integrations/pi-agent' },
-                    { text: 'OpenAI Agents SDK', link: '/zh/guide/integrations/openai-agents-sdk' }
+                    { text: 'OpenAI Agents SDK', link: '/zh/guide/integrations/openai-agents-sdk' },
+                    { text: 'Ubuntu 桌面沙箱', link: '/zh/guide/integrations/ubuntu-desktop' }
                   ]
                 },
                 {
@@ -530,7 +539,10 @@ export default withMermaid(defineConfig({
                     { text: 'Lenovo Cloud Agent', link: '/zh/guide/usecases/lenovo-cloud-agent' },
                     { text: 'Horizon Insights', link: '/zh/guide/usecases/horizon-insights' },
                     { text: 'Guangdong Rising', link: '/zh/guide/usecases/guangdong-rising' },
-                    { text: 'unisound', link: '/zh/guide/usecases/unisound-rl-rollout' }
+                    { text: 'unisound', link: '/zh/guide/usecases/unisound-rl-rollout' },
+                    { text: 'WeKnora', link: '/zh/guide/usecases/weknora' },
+                    { text: 'Huajiao', link: '/zh/guide/usecases/huajiao' },
+                    { text: 'OpenFuyao', link: '/zh/guide/usecases/openfuyao' }
                   ]
                 }
               ]
