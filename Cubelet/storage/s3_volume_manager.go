@@ -13,7 +13,7 @@ import (
 	"github.com/tencentcloud/CubeSandbox/Cubelet/pkg/cubecow"
 	"github.com/tencentcloud/CubeSandbox/Cubelet/storage/cow"
 	"github.com/tencentcloud/CubeSandbox/Cubelet/storage/cow/s3"
-	CubeLog "github.com/tencentcloud/CubeSandbox/cubelog"
+	CubeLog "github.com/tencentcloud/CubeSandbox/pkgs/CubeLog"
 )
 
 // S3Cow is the S3-backed CoW Store. It talks to a dedicated cubecow
@@ -173,33 +173,38 @@ func (m *S3Cow) CreateMemoryVolume(ctx context.Context, templateID string, sizeB
 }
 
 // CommitTemplateMemory derives a writable memory volume for templateID from
-// a RO memory snapshot (create_volume_from_snapshot). Source must be a
-// snapshot — seal prior package memory before using it as a clone base.
+// a RO memory snapshot (create_volume_from_snapshot). A live sandbox volume
+// (imported / cloned sb-*-memory) is snapshotted first, then cloned.
 func (m *S3Cow) CommitTemplateMemory(ctx context.Context, sourceName, templateID string, sizeBytes uint64) (*cowVolume, error) {
 	volumeName := cowTemplateMemoryName(templateID)
 	devPath, err := m.createOrResolveVolumeFromSnapshot(ctx, sourceName, volumeName)
+	if err != nil && isS3CloneSourceMustBeSnapshot(err) {
+		devPath, err = m.cloneVolumeFromWritableSource(ctx, sourceName, volumeName)
+	}
 	if err != nil {
 		return nil, err
 	}
-	if sizeBytes > 0 {
-		info, infoErr := m.engine.GetVolumeInfo(volumeName)
-		if infoErr != nil {
-			if cleanupErr := m.DeleteByKind(ctx, volumeName, cowKindVolume); cleanupErr != nil {
-				return nil, fmt.Errorf("%w (cleanup failed: %v)", infoErr, cleanupErr)
-			}
-			return nil, infoErr
+	info, infoErr := m.engine.GetVolumeInfo(volumeName)
+	if infoErr != nil {
+		if cleanupErr := m.DeleteByKind(ctx, volumeName, cowKindVolume); cleanupErr != nil {
+			return nil, fmt.Errorf("%w (cleanup failed: %v)", infoErr, cleanupErr)
 		}
-		actual := uint64(0)
-		if info != nil {
-			actual = info.SizeBytes
+		return nil, infoErr
+	}
+	if info == nil {
+		infoErr = fmt.Errorf("cubecow object %q has empty info", volumeName)
+		if cleanupErr := m.DeleteByKind(ctx, volumeName, cowKindVolume); cleanupErr != nil {
+			return nil, fmt.Errorf("%w (cleanup failed: %v)", infoErr, cleanupErr)
 		}
-		if actual < sizeBytes {
-			sizeErr := fmt.Errorf("cloned memory volume %s size %d is smaller than requested %d", volumeName, actual, sizeBytes)
-			if cleanupErr := m.DeleteByKind(ctx, volumeName, cowKindVolume); cleanupErr != nil {
-				return nil, fmt.Errorf("%w (cleanup failed: %v)", sizeErr, cleanupErr)
-			}
-			return nil, sizeErr
+		return nil, infoErr
+	}
+	actual := info.SizeBytes
+	if actual < sizeBytes {
+		sizeErr := fmt.Errorf("cloned memory volume %s size %d is smaller than requested %d", volumeName, actual, sizeBytes)
+		if cleanupErr := m.DeleteByKind(ctx, volumeName, cowKindVolume); cleanupErr != nil {
+			return nil, fmt.Errorf("%w (cleanup failed: %v)", sizeErr, cleanupErr)
 		}
+		return nil, sizeErr
 	}
 	resolvedPath, err := m.ResolveDevPath(ctx, volumeName, cowKindVolume)
 	if err != nil {
@@ -208,11 +213,22 @@ func (m *S3Cow) CommitTemplateMemory(ctx context.Context, sourceName, templateID
 	if resolvedPath != "" {
 		devPath = resolvedPath
 	}
-	return newCowVolume(volumeName, cowKindVolume, 0, devPath), nil
+	return newCowVolumeWithSize(volumeName, cowKindVolume, 0, devPath, actual), nil
 }
 
 func (m *S3Cow) CloneSandboxMemory(ctx context.Context, sandboxID, sourceName string) (*cowVolume, error) {
 	return cloneSandboxMemory(ctx, m, sandboxID, sourceName)
+}
+
+// cloneVolumeFromWritableSource snapshots a live volume, clones that snap
+// into dest, then deletes the snap. The snap exists only inside this call.
+func (m *S3Cow) cloneVolumeFromWritableSource(ctx context.Context, sourceVol, destVol string) (string, error) {
+	srcSnap := destVol + "-src"
+	if _, err := m.createOrResolveSnapshotPathFromSource(ctx, sourceVol, srcSnap); err != nil {
+		return "", fmt.Errorf("snapshot live memory %s: %w", sourceVol, err)
+	}
+	defer func() { _ = m.DeleteByKind(ctx, srcSnap, cowKindSnapshot) }()
+	return m.createOrResolveVolumeFromSnapshot(ctx, srcSnap, destVol)
 }
 
 func (m *S3Cow) createInitializedTemplateVolume(ctx context.Context, name string, sizeBytes uint64) (*cowVolume, error) {
@@ -489,4 +505,12 @@ func (m *S3Cow) oppositeDeleteFunc(kind string) func(string) error {
 	default:
 		return nil
 	}
+}
+
+func isS3CloneSourceMustBeSnapshot(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "is a volume") && strings.Contains(msg, "snapshot")
 }
