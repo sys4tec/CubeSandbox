@@ -19,11 +19,12 @@ import (
 	"github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/stretchr/testify/require"
 
-	"github.com/tencentcloud/CubeSandbox/Cubelet/api/services/cubebox/v1"
-	cubeimages "github.com/tencentcloud/CubeSandbox/Cubelet/api/services/images/v1"
 	"github.com/tencentcloud/CubeSandbox/Cubelet/pkg/constants"
+	"github.com/tencentcloud/CubeSandbox/Cubelet/pkg/container/pmem"
 	"github.com/tencentcloud/CubeSandbox/Cubelet/pkg/controller/runtemplate/templatetypes"
 	"github.com/tencentcloud/CubeSandbox/Cubelet/plugins/workflow"
+	"github.com/tencentcloud/CubeSandbox/pkgs/proto/services/cubebox/v1"
+	cubeimages "github.com/tencentcloud/CubeSandbox/pkgs/proto/services/images/v1"
 )
 
 func TestCreateSandboxCreateSnapshotRefreshesArtifactKernel(t *testing.T) {
@@ -31,7 +32,7 @@ func TestCreateSandboxCreateSnapshotRefreshesArtifactKernel(t *testing.T) {
 
 	plugin := newTestCubeboxPlugin(t)
 	artifactID := "artifact-1"
-	sharedKernelPath := filepath.Join(plugin.config.BasePath, "cube-kernel-scf", "vmlinux")
+	sharedKernelPath := plugin.artifactPaths.SharedKernelPath
 	targetKernelPath := plugin.getKernelFilePath(artifactID)
 	writeTestFile(t, sharedKernelPath, bytes.Repeat([]byte("s"), 4096))
 	writeTestFile(t, targetKernelPath, bytes.Repeat([]byte("o"), 2048))
@@ -73,7 +74,7 @@ func TestCreateSandboxRestoreDoesNotRefreshArtifactKernel(t *testing.T) {
 
 	plugin := newTestCubeboxPlugin(t)
 	artifactID := "artifact-2"
-	sharedKernelPath := filepath.Join(plugin.config.BasePath, "cube-kernel-scf", "vmlinux")
+	sharedKernelPath := plugin.artifactPaths.SharedKernelPath
 	targetKernelPath := plugin.getKernelFilePath(artifactID)
 	oldKernel := bytes.Repeat([]byte("o"), 2048)
 	writeTestFile(t, sharedKernelPath, bytes.Repeat([]byte("s"), 4096))
@@ -127,7 +128,7 @@ func TestCreateSandboxNormalStartDoesNotRefreshArtifactKernel(t *testing.T) {
 
 	plugin := newTestCubeboxPlugin(t)
 	artifactID := "artifact-3"
-	sharedKernelPath := filepath.Join(plugin.config.BasePath, "cube-kernel-scf", "vmlinux")
+	sharedKernelPath := plugin.artifactPaths.SharedKernelPath
 	targetKernelPath := plugin.getKernelFilePath(artifactID)
 	oldKernel := bytes.Repeat([]byte("o"), 2048)
 	writeTestFile(t, sharedKernelPath, bytes.Repeat([]byte("s"), 4096))
@@ -166,11 +167,12 @@ func newTestCubeboxPlugin(t *testing.T) *cubeboxInstancePlugin {
 	t.Helper()
 
 	basePath := t.TempDir()
+	paths, err := pmem.ResolvePaths(basePath, filepath.Join(t.TempDir(), "artifacts"), filepath.Join(t.TempDir(), "installed", "vmlinux"))
+	require.NoError(t, err)
 	return &cubeboxInstancePlugin{
+		artifactPaths: paths,
 		config: &cubeboxInstancePluginConfig{
 			BasePath:         basePath,
-			ImageBasePath:    filepath.Join(basePath, "cubebox_os_image"),
-			KernelBasePath:   filepath.Join(basePath, "cubebox_os_image"),
 			SnapShotBasePath: filepath.Join(basePath, "cube-snapshot"),
 			instanceType:     cubebox.InstanceType_cubebox.String(),
 		},
@@ -212,4 +214,86 @@ func applySpecOpts(t *testing.T, ctx context.Context, specOpts []oci.SpecOpts) *
 		require.NoError(t, specOpt(ctx, nil, &containers.Container{}, spec))
 	}
 	return spec
+}
+
+func TestCreateSandboxWithoutTemplateKeepsInstalledKernel(t *testing.T) {
+	t.Parallel()
+	plugin := newTestCubeboxPlugin(t)
+	flow := &workflow.CreateContext{ReqInfo: &cubebox.RunCubeSandboxRequest{InstanceType: "cubebox"}}
+	opts, err := plugin.CreateSandbox(context.Background(), flow)
+	require.NoError(t, err)
+	spec := applySpecOpts(t, context.Background(), opts)
+	require.Equal(t, plugin.artifactPaths.SharedKernelPath, spec.Annotations[constants.AnnotationsVMKernelPath])
+}
+
+// A restart cold-boots on its retained disk and never reaches the template or
+// restore branches, so it has to re-apply the guest component pin itself. If it
+// does not, the shim boots the live toolbox artifacts and stamps their versions
+// into the next snapshot's metadata while the catalog keeps the sandbox pin.
+func TestCreateSandboxRestartPinsGuestArtifacts(t *testing.T) {
+	t.Parallel()
+
+	plugin := newTestCubeboxPlugin(t)
+	inventory := t.TempDir()
+
+	pinned := map[templatetypes.CubeComponent]string{
+		templatetypes.CubeComponentCubeKernel: filepath.Join(inventory, "cube-kernel-scf", "pin-k", "vmlinux"),
+		templatetypes.CubeComponentCubeImage:  filepath.Join(inventory, "cube-image", "pin-i", "cube-guest-image-cpu.img"),
+		templatetypes.CubeComponentCubeAgent:  filepath.Join(inventory, "cube-agent", "pin-a", "cube-agent.ext4"),
+	}
+	localTemplate := &templatetypes.LocalRunTemplate{
+		Componts: map[string]templatetypes.LocalComponent{},
+	}
+	for component, componentPath := range pinned {
+		localTemplate.Componts[string(component)] = templatetypes.LocalComponent{
+			Component: templatetypes.MachineComponent{
+				Name:    component,
+				Version: "pin-" + string(component),
+				Path:    componentPath,
+			},
+		}
+	}
+
+	flow := &workflow.CreateContext{
+		ReqInfo:          &cubebox.RunCubeSandboxRequest{InstanceType: "cubebox"},
+		IsRestart:        true,
+		LocalRunTemplate: localTemplate,
+	}
+	opts, err := plugin.CreateSandbox(context.Background(), flow)
+	require.NoError(t, err)
+	spec := applySpecOpts(t, context.Background(), opts)
+
+	require.Equal(t, pinned[templatetypes.CubeComponentCubeKernel], spec.Annotations[constants.AnnotationsVMKernelPath])
+	require.Equal(t, pinned[templatetypes.CubeComponentCubeImage], spec.Annotations[constants.AnnotationsVMOSImagePath])
+	require.Equal(t, pinned[templatetypes.CubeComponentCubeAgent], spec.Annotations[constants.AnnotationsVMAgentPath])
+	require.NotEqual(t,
+		filepath.Join(plugin.config.BasePath, "cube-agent", "cube-agent.ext4"),
+		spec.Annotations[constants.AnnotationsVMAgentPath],
+		"restart must not fall back to the live toolbox agent",
+	)
+}
+
+// Without a pin the restart keeps the toolbox default, so behaviour for
+// sandboxes created outside a template is unchanged.
+func TestCreateSandboxRestartWithoutPinFallsBackToToolbox(t *testing.T) {
+	t.Parallel()
+
+	plugin := newTestCubeboxPlugin(t)
+	flow := &workflow.CreateContext{
+		ReqInfo:   &cubebox.RunCubeSandboxRequest{InstanceType: "cubebox"},
+		IsRestart: true,
+	}
+	opts, err := plugin.CreateSandbox(context.Background(), flow)
+	require.NoError(t, err)
+	spec := applySpecOpts(t, context.Background(), opts)
+
+	require.Equal(t,
+		filepath.Join(plugin.config.BasePath, "cube-agent", "cube-agent.ext4"),
+		spec.Annotations[constants.AnnotationsVMAgentPath],
+	)
+	require.Equal(t,
+		filepath.Join(plugin.config.BasePath, "cube-image", "cube-guest-image-cpu.img"),
+		spec.Annotations[constants.AnnotationsVMOSImagePath],
+	)
+	require.Equal(t, plugin.artifactPaths.SharedKernelPath, spec.Annotations[constants.AnnotationsVMKernelPath])
 }

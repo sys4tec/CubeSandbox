@@ -20,7 +20,6 @@ type TemplateDefinition struct {
 	OriginNodeID              string `json:"origin_node_id" gorm:"column:origin_node_id"`
 	DisplayName               string `json:"display_name" gorm:"column:display_name"`
 	StorageBackend            string `json:"storage_backend" gorm:"column:storage_backend"`
-	Retain                    bool   `json:"retain" gorm:"column:retain"`
 	RootfsSizeBytesAtSnapshot uint64 `json:"rootfs_size_bytes_at_snapshot" gorm:"column:rootfs_size_bytes_at_snapshot"`
 	RootfsArtifactID          string `json:"rootfs_artifact_id" gorm:"column:rootfs_artifact_id"`
 	OriginHostFactsJSON       string `json:"origin_host_facts_json" gorm:"column:origin_host_facts_json"`
@@ -44,6 +43,7 @@ type TemplateReplica struct {
 	TemplateID        string `json:"template_id" gorm:"column:template_id"`
 	NodeID            string `json:"node_id" gorm:"column:node_id"`
 	NodeIP            string `json:"node_ip" gorm:"column:node_ip"`
+	TemplateVariantID string `json:"template_variant_id,omitempty" gorm:"column:template_variant_id"`
 	InstanceType      string `json:"instance_type" gorm:"column:instance_type"`
 	Spec              string `json:"spec" gorm:"column:spec"`
 	Status            string `json:"status" gorm:"column:status"`
